@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>War of the Ring: location draw</title>
+<meta name="claude:search" content="A helper for the War of the Ring card game. It draws the battleground or skirmish for each location step at random from the Free Peoples and Shadow decks, including Fire and Swords cards, and tracks active locations and scoring areas. Dark and light themes.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Source+Sans+3:wght@400;600&display=swap">
+<style>
+:root{--bg:#eef0ee;--panel:#fff;--ink:#17222c;--mut:#5a6874;--line:#c9d1d6;--fp:#2f6690;--sh:#9e2a3a;--fpbg:#e3eef6;--shbg:#f6e4e6;color-scheme:light;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1620;--panel:#16212c;--ink:#e6ebef;--mut:#93a2af;--line:#2a3948;--fp:#7fb4dd;--sh:#e0707f;--fpbg:#17283a;--shbg:#331a21;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e1620;--panel:#16212c;--ink:#e6ebef;--mut:#93a2af;--line:#2a3948;--fp:#7fb4dd;--sh:#e0707f;--fpbg:#17283a;--shbg:#331a21;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Source Sans 3",system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:20px 16px 48px}
+h1{font:700 2rem/1.1 "Cormorant Garamond",Georgia,serif;margin:0 0 4px}
+h2{font:700 1.3rem/1.2 "Cormorant Garamond",Georgia,serif;margin:28px 0 10px}
+.sub{color:var(--mut);margin:0 0 18px}
+.bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px}
+label{display:inline-flex;gap:6px;align-items:center}
+select,button{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 10px}
+button{cursor:pointer}button:hover{border-color:var(--mut)}
+button.go{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600;padding:8px 18px}
+:focus-visible{outline:2px solid var(--fp);outline-offset:2px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:640px){.cols{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-left-width:6px;border-radius:6px;padding:10px 12px;margin-bottom:8px}
+.card.fp{border-left-color:var(--fp)}.card.sh{border-left-color:var(--sh)}
+.card b{font:700 1.2rem/1.2 "Cormorant Garamond",Georgia,serif}
+.tag{color:var(--mut);font-size:.85rem;margin-left:6px}
+.row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.panel.fp{background:var(--fpbg)}.panel.sh{background:var(--shbg)}
+.empty{color:var(--mut);margin:4px 0}
+details{margin-top:6px}summary{cursor:pointer;color:var(--mut)}
+ul{margin:6px 0 0;padding-left:18px}
+.warn{color:var(--sh);margin-top:6px}
+#log{max-height:200px;overflow:auto;font-size:.92rem;color:var(--mut)}
+.acc{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:6px;align-items:center;margin-bottom:6px}
+@media (max-width:640px){.acc{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<h1>Location draw</h1>
+<p class="sub">Draws the battleground or skirmish for each location step, following the card game’s rules.</p>
+
+<div class="bar">
+  <label>Starting player’s team
+    <select id="team"><option value="fp">Free Peoples</option><option value="sh">Shadow</option></select></label>
+  <button class="go" id="draw">Draw location</button>
+  <label><input type="checkbox" id="fs" checked> Fire and Swords</label>
+  <label><input type="checkbox" id="sk" checked> Skirmishes</label>
+  <button id="reset">Reset game</button>
+</div>
+
+<h2>In play</h2>
+<div id="active"></div>
+
+<h2>Scoring areas</h2>
+<div class="cols">
+  <div class="panel fp"><strong>Free Peoples</strong><div id="sc-fp"></div></div>
+  <div class="panel sh"><strong>Shadow</strong><div id="sc-sh"></div></div>
+</div>
+
+<h2>Decks</h2>
+<div class="cols">
+  <div class="panel"><strong id="n-fp"></strong><div id="dk-fp"></div></div>
+  <div class="panel"><strong id="n-sh"></strong><div id="dk-sh"></div></div>
+</div>
+<div class="bar" style="margin-top:10px">
+  <label>Activate by card text
+    <select id="manual"></select></label>
+  <button id="manualgo">Activate</button>
+</div>
+
+<h2>Skirmish accompanying battlegrounds</h2>
+<details class="panel" id="accbox"><summary>Edit the pairs printed on the cards</summary><div id="acced"></div></details>
+
+<h2>Log</h2>
+<div class="panel" id="log"></div>
+</main>
+
+<script>
+const B=(n,s,set)=>({name:n,side:s,type:'bg',set}),K=(n,s)=>({name:n,side:s,type:'sk',set:'fs'});
+const ALL=[
+...['Rivendell','Lórien','Helm’s Deep','Edoras','Minas Tirith','Pelargir','Dol Amroth'].map(n=>B(n,'fp','base')),
+...['Grey Havens','The Shire','Woodland Realm','Dale','Erebor'].map(n=>B(n,'fp','fs')),
+...['Minas Morgul','Morannon','Moria','Orthanc','Dol Guldur','Harad','Umbar'].map(n=>B(n,'sh','base')),
+...['Mount Gundabad','Dunland','Rhûn','Barad-dûr'].map(n=>B(n,'sh','fs')),
+...['Carrock','Fords of Isen','Lamedon','Westemnet','Bree','Cair Andros','Ered Luin','The Great Stone-Bridge','Iron Hills','Lossarnach'].map(n=>K(n,'fp')),
+...['Angmar','Núrn','Near Harad'].map(n=>K(n,'sh'))];
+const SIDE={fp:'Free Peoples',sh:'Shadow'};
+let ACC={'Fords of Isen':['Helm’s Deep','Orthanc'],'Westemnet':['Helm’s Deep','Edoras'],'Cair Andros':['Minas Tirith','Edoras'],'Ered Luin':['Grey Havens','The Shire'],'The Great Stone-Bridge':['Minas Tirith','Pelargir'],'Lamedon':['Pelargir','Dol Amroth'],'Lossarnach':['Pelargir','Minas Tirith'],'Carrock':['Lórien','Woodland Realm'],'Iron Hills':['Erebor','Rhûn'],'Bree':['The Shire','Dunland'],'Near Harad':['Harad','Umbar']};
+try{const s=localStorage.getItem('wotr-acc');if(s)ACC=Object.assign(ACC,JSON.parse(s))}catch(e){}
+const $=id=>document.getElementById(id);
+let S;
+const all=()=>[...S.deck.fp,...S.deck.sh];
+const log=t=>S.log.unshift(t);
+const locked=()=>!S.score.fp.some(c=>c.name==='Minas Morgul'||c.name==='Morannon');
+const eligible=c=>!(c.name==='Barad-dûr'&&locked());
+
+function init(){
+  const fs=$('fs').checked,sk=$('sk').checked;
+  $('sk').disabled=!fs;
+  S={deck:{fp:[],sh:[]},active:[],score:{fp:[],sh:[]},out:[],pending:[],log:[]};
+  ALL.filter(c=>(c.set==='base')||(fs&&(c.type==='bg'||sk))).forEach(c=>S.deck[c.side].push({...c}));
+  log('New game. Press “Draw location” at the start of each round.');
+  render();
+}
+function take(c){for(const t of['fp','sh']){const i=S.deck[t].indexOf(c);if(i>-1)S.deck[t].splice(i,1)}}
+function activate(c){S.active.push(c)}
+function pick(team){
+  for(const t of[team,team==='fp'?'sh':'fp']){
+    const pool=S.deck[t].filter(eligible);
+    if(pool.length)return pool[Math.floor(Math.random()*pool.length)];
+  }
+  return null;
+}
+function resolveAcc(c){
+  const names=ACC[c.name]||[];
+  if(!names[0]&&!names[1]){if(!S.pending.includes(c))S.pending.push(c);log(`${c.name}: accompanying battlegrounds not set yet.`);return 'pending'}
+  for(const n of names){
+    const b=n&&all().find(x=>x.name===n&&x.type==='bg'&&eligible(x));
+    if(b){take(b);activate(b);log(`${c.name} activated ${b.name} (${SIDE[b.side]} deck).`);S.pending=S.pending.filter(x=>x!==c);return 'ok'}
+  }
+  return 'none';
+}
+function draw(team){
+  for(let n=0;n<40;n++){
+    const c=pick(team);
+    if(!c){log('No locations left to draw.');break}
+    take(c);activate(c);
+    if(c.type==='bg'){log(`Activated ${c.name}${c.name==='Barad-dûr'?'':''}.`);break}
+    log(`Drew skirmish ${c.name}.`);
+    const r=resolveAcc(c);
+    if(r!=='none')break;
+    log(`Neither accompanying battleground of ${c.name} is in a deck, so drawing again.`);
+    team=c.side;
+  }
+  render();
+}
+const chip=(c,body)=>`<div class="card ${c.side}"><b>${c.name}</b><span class="tag">${SIDE[c.side]} ${c.type==='bg'?'battleground':'skirmish'}${c.set==='fs'?' · Fire and Swords':''}</span>${body||''}</div>`;
+function render(){
+  const idx=c=>S.active.indexOf(c);
+  $('active').innerHTML=S.active.length?S.active.map(c=>{
+    const k=S.active.indexOf(c);
+    let b=`<div class="row"><button data-a="win" data-k="${k}" data-s="fp">Free Peoples win</button><button data-a="win" data-k="${k}" data-s="sh">Shadow win</button>`;
+    if(c.type==='sk')b+=`<button data-a="back" data-k="${k}">No cards: shuffle back</button>`;
+    b+='</div>';
+    if(S.pending.includes(c))b+=`<div class="warn">Set this skirmish’s accompanying battlegrounds below, then <button data-a="acc" data-k="${k}">activate them</button></div>`;
+    return chip(c,b)}).join(''):'<p class="empty">Nothing active yet.</p>';
+  for(const t of['fp','sh']){
+    $('sc-'+t).innerHTML=S.score[t].length?S.score[t].map((c,i)=>chip(c,`<div class="row"><button data-a="react" data-t="${t}" data-i="${i}">Reactivate</button></div>`)).join(''):'<p class="empty">Empty</p>';
+    const d=S.deck[t].slice().sort((a,b)=>a.name.localeCompare(b.name));
+    $('n-'+t).textContent=`${SIDE[t]} deck: ${d.length} card${d.length==1?'':'s'}`;
+    $('dk-'+t).innerHTML=`<details><summary>Show contents</summary><ul>${d.map(c=>`<li>${c.name}${c.type==='sk'?' (skirmish)':''}${!eligible(c)?' (locked)':''}</li>`).join('')}</ul></details>`;
+  }
+  const bgs=all().filter(c=>c.type==='bg'&&eligible(c)).sort((a,b)=>a.name.localeCompare(b.name));
+  $('manual').innerHTML=bgs.map(c=>`<option>${c.name}</option>`).join('')||'<option>(none)</option>';
+  $('log').innerHTML=S.log.map(t=>`<div>${t}</div>`).join('');
+  const names=ALL.filter(c=>c.type==='bg').map(c=>c.name).sort();
+  const opt=v=>`<option value="">(not set)</option>`+names.map(n=>`<option${n===v?' selected':''}>${n}</option>`).join('');
+  if(!$('acced').dataset.built){
+    $('acced').dataset.built=1;
+    $('acced').innerHTML=ALL.filter(c=>c.type==='sk').map(c=>{const v=ACC[c.name]||[];
+      return `<div class="acc"><span>${c.name}</span><select data-sk="${c.name}" data-n="0">${opt(v[0])}</select><select data-sk="${c.name}" data-n="1">${opt(v[1])}</select></div>`}).join('')
+      +'<p class="empty">First is tried first, second is the fallback. All Free Peoples skirmishes and Near Harad are filled in; Angmar and Núrn are blank until you copy them from your cards. Saved in this browser.</p>';
+  }
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const a=b.dataset.a;
+  if(b.id==='draw')return draw($('team').value);
+  if(b.id==='reset')return init();
+  if(b.id==='manualgo'){
+    const c=all().find(x=>x.name===$('manual').value&&x.type==='bg');
+    if(c){take(c);activate(c);log(`Activated ${c.name} by card text.`);render()}return;
+  }
+  if(a==='win'){const c=S.active[+b.dataset.k],s=b.dataset.s;S.active.splice(+b.dataset.k,1);S.pending=S.pending.filter(x=>x!==c);
+    if(c.type==='bg'){S.score[s].push(c);log(`${SIDE[s]} won ${c.name}.`)}
+    else{S.out.push(c);log(`${SIDE[s]} won the skirmish ${c.name}. Resolve its text for that side; the skirmish leaves the game.`)}
+    render()}
+  if(a==='back'){const c=S.active[+b.dataset.k];S.active.splice(+b.dataset.k,1);S.pending=S.pending.filter(x=>x!==c);S.deck[c.side].push(c);log(`${c.name} had no cards and went back into the ${SIDE[c.side]} deck.`);render()}
+  if(a==='react'){const t=b.dataset.t,c=S.score[t].splice(+b.dataset.i,1)[0];activate(c);log(`Reactivated ${c.name}.`);render()}
+  if(a==='acc'){const c=S.active[+b.dataset.k],r=resolveAcc(c);if(r==='none'){log(`Neither accompanying battleground of ${c.name} is in a deck, so drawing again.`);draw(c.side)}else render()}
+});
+document.addEventListener('change',e=>{
+  const s=e.target;
+  if(s.id==='fs'||s.id==='sk')return init();
+  if(s.dataset.sk){const v=ACC[s.dataset.sk]||['',''];v[+s.dataset.n]=s.value;ACC[s.dataset.sk]=v;
+    try{localStorage.setItem('wotr-acc',JSON.stringify(ACC))}catch(err){}}
+});
+init();
+</script>
+</body>
+</html>
